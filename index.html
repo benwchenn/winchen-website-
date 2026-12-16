@@ -18,11 +18,12 @@ let active='all';const local=[['warm-white-roofline.webp','christmas','Warm whit
 let lastQuoteAttempt=null;
 const FORM_ENDPOINT='https://formsubmit.co/ajax/688cbeb8a6fab21474f9303226a92179';
 async function emailQuote(payload,website){
- const body={_subject:'New quote request - WINCHEN Lighting',_template:'table',_captcha:'false',_honey:website||'',_replyto:payload.email||'',
-  Name:payload.name||'',Phone:payload.phone||'',Email:payload.email||'',Town:payload.town||'',Service:payload.service||'','Preferred timing':payload.timing||'','Project details':payload.details||''};
+ // Sent as URL-encoded form data (a "simple" request) so the browser skips the CORS preflight, which FormSubmit's server intermittently fails.
+ const body=new URLSearchParams({_subject:'New quote request - WINCHEN Lighting',_template:'table',_captcha:'false',_honey:website||'',_replyto:payload.email||'',
+  Name:payload.name||'',Phone:payload.phone||'',Email:payload.email||'',Town:payload.town||'',Service:payload.service||'','Preferred timing':payload.timing||'','Project details':payload.details||''});
  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),90000);
  try{
-  const res=await fetch(FORM_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body),signal:ctl.signal});
+  const res=await fetch(FORM_ENDPOINT,{method:'POST',body,signal:ctl.signal});
   if(!res.ok)return false;
   const data=await res.json().catch(()=>({}));
   return (data.success===true||data.success==='true')?'sent':'failed';
