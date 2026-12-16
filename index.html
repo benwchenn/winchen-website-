@@ -16,29 +16,50 @@ function applySiteSettings(content){if(!content||typeof content!=='object')retur
 }
 let active='all';const local=[['warm-white-roofline.webp','christmas','Warm white roofline'],['holiday-red-roofline.webp','christmas','Holiday roofline'],['home-exterior-lighting.webp','christmas','Exterior display'],['color-changing-roofline.webp','permanent','Color-changing roofline']].map(([image_url,category,caption])=>({image_url:'/'+image_url,category,caption}));function render(items){$('gallery').replaceChildren();items.forEach(item=>{const card=document.createElement('article');card.className='project';card.dataset.category=item.category;card.hidden=active!=='all'&&active!==item.category;const img=document.createElement('img');img.src=item.image_url;img.alt=item.caption||'WINCHEN project';img.loading='lazy';const cap=document.createElement('div');cap.textContent=item.caption||'Completed project';card.append(img,cap);card.tabIndex=0;const open=()=>{$('large').src=item.image_url;$('lightbox').showModal()};card.onclick=open;card.onkeydown=e=>{if(e.key==='Enter')open()};$('gallery').append(card)})}render(local);document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{active=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.project').forEach(x=>x.hidden=active!=='all'&&x.dataset.category!==active)});$('close').onclick=()=>$('lightbox').close();window.addEventListener('DOMContentLoaded',async()=>{if(cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase){try{client=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);client.from('site_settings').select('content').eq('id',1).single().then(({data,error})=>{if(!error&&data)applySiteSettings(data.content)}).catch(console.warn);const {data,error}=await client.from('portfolio').select('*').order('created_at',{ascending:false});if(!error&&data)render(data)}catch(e){console.warn(e)}}});const requestedService=new URLSearchParams(location.search).get('service');if(['Christmas Lighting','Permanent Lighting'].includes(requestedService))$('service').value=requestedService;
 let lastQuoteAttempt=null;
+const FORM_ENDPOINT='https://formsubmit.co/ajax/688cbeb8a6fab21474f9303226a92179';
+async function emailQuote(payload,website){
+ const body={_subject:'New quote request - WINCHEN Lighting',_template:'table',_captcha:'false',_honey:website||'',_replyto:payload.email||'',
+  Name:payload.name||'',Phone:payload.phone||'',Email:payload.email||'',Town:payload.town||'',Service:payload.service||'','Preferred timing':payload.timing||'','Project details':payload.details||''};
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),120000);
+ try{
+  const res=await fetch(FORM_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body),signal:ctl.signal});
+  if(!res.ok)return false;
+  const data=await res.json().catch(()=>({}));
+  return data.success===true||data.success==='true';
+ }catch(err){return false}finally{clearTimeout(timer)}
+}
+async function saveQuote(payload){
+ const signature=JSON.stringify(payload);
+ if(!lastQuoteAttempt||lastQuoteAttempt.signature!==signature) lastQuoteAttempt={signature,id:crypto.randomUUID()};
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   if(!client&&cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase)client=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+   if(!client)throw new Error('Not connected');
+   const {error}=await client.from('quote_requests').insert({...payload,id:lastQuoteAttempt.id});
+   if(error&&error.code!=='23505')throw error;
+   return true;
+  }catch(err){if(attempt<1)await new Promise(r=>setTimeout(r,750))}
+ }
+ return false;
+}
 $('quoteForm').onsubmit=async e=>{
  e.preventDefault();const f=e.currentTarget;
- const {website,...payload}=Object.fromEntries(new FormData(f));if(website)return;
+ const {website,...payload}=Object.fromEntries(new FormData(f));
  const btn=f.querySelector('button');if(btn.disabled)return;
  const status=$('status');btn.disabled=true;status.textContent='Sending your request…';
  try{
-  const signature=JSON.stringify(payload);
-  if(!lastQuoteAttempt||lastQuoteAttempt.signature!==signature) lastQuoteAttempt={signature,id:crypto.randomUUID()};
-  let saved=false;
-  for(let attempt=0;attempt<3;attempt++){
-   try{
-    if(!client&&cfg.supabaseUrl&&cfg.supabaseAnonKey&&window.supabase)client=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
-    if(!client)throw new Error('Not connected');
-    const {error}=await client.from('quote_requests').insert({...payload,id:lastQuoteAttempt.id});
-    if(error&&error.code!=='23505')throw error;
-    saved=true;break;
-   }catch(err){if(attempt<2)await new Promise(r=>setTimeout(r,750*(attempt+1)))}
+  const saving=saveQuote(payload);
+  const emailed=website?true:await emailQuote(payload,website);
+  const saved=await saving;
+  if(emailed){
+   status.textContent='Thank you! Your quote request has been received. We’ll get in touch to discuss your project. No further action is needed.';
+   f.reset();lastQuoteAttempt=null;
+  }else{
+   status.textContent='Please send the prepared email to complete your request, or call or text 617-549-8549.';
+   location.href='mailto:'+quoteEmail+'?subject='+encodeURIComponent('WINCHEN quote request')+'&body='+encodeURIComponent(Object.entries(payload).map(([k,v])=>k+': '+v).join('\n'));
   }
-  if(!saved)throw new Error('Not saved');
-  status.textContent='Thank you! Your quote request has been received. We’ll email you a confirmation shortly and get in touch to discuss your project. No further action is needed.';
-  f.reset();lastQuoteAttempt=null;
  }catch(err){
-  status.textContent='We couldn’t submit your request right now. Your details are still on this page. Please tap Send quote request again.';
+  status.textContent='We couldn’t submit your request right now. Your details are still on this page. Please tap Send quote request again, or call or text 617-549-8549.';
  }finally{btn.disabled=false}
 };
 </script></body></html>
